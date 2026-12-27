@@ -2,9 +2,9 @@
 // served from the cache when there isn't. Pinned library versions from the CDNs
 // never change, so they're served from the cache first.
 // Claude and Firebase requests are never cached; Firestore has its own offline cache.
-const VERSION = "hh-v17";
+const VERSION = "hh-v18";
 const SHELL = [
-  "./", "index.html", "styles.css?v=17", "app.js?v=17", "claude.js?v=17", "cloud.js?v=17", "photos.js?v=17",
+  "./", "index.html", "styles.css?v=18", "app.js?v=18", "claude.js?v=18", "cloud.js?v=18", "photos.js?v=18",
   "manifest.webmanifest", "icon.svg",
 ];
 const PINNED_HOSTS = ["cdn.jsdelivr.net", "www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"];

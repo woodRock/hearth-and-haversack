@@ -1,6 +1,6 @@
-import { readReceipt, planDays, writeRecipe, prepareImage, hasKey, getKey, setKey, ClaudeError } from "./claude.js?v=17";
-import * as cloud from "./cloud.js?v=17";
-import { putPhoto, deletePhoto, showPhotos } from "./photos.js?v=17";
+import { readReceipt, planDays, writeRecipe, prepareImage, hasKey, getKey, setKey, ClaudeError } from "./claude.js?v=18";
+import * as cloud from "./cloud.js?v=18";
+import { putPhoto, deletePhoto, showPhotos } from "./photos.js?v=18";
 
 const SAVE_KEY = "hh-save-v1";
 const XP_PER_LEVEL = 200;
