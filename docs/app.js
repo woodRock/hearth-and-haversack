@@ -1,6 +1,6 @@
-import { readReceipt, planDays, writeRecipe, prepareImage, hasKey, getKey, setKey, ClaudeError } from "./claude.js?v=16";
-import * as cloud from "./cloud.js?v=16";
-import { putPhoto, deletePhoto, showPhotos } from "./photos.js?v=16";
+import { readReceipt, planDays, writeRecipe, prepareImage, hasKey, getKey, setKey, ClaudeError } from "./claude.js?v=17";
+import * as cloud from "./cloud.js?v=17";
+import { putPhoto, deletePhoto, showPhotos } from "./photos.js?v=17";
 
 const SAVE_KEY = "hh-save-v1";
 const XP_PER_LEVEL = 200;
@@ -1124,7 +1124,7 @@ function openCouncil() {
     <p class="eyebrow">Act ${S.act} · War council</p>
     <h2 class="create-title">${isReplan() ? "Re-plan the week" : "Plan the week"}</h2>
     <p class="lede" style="margin:-8px 0 0">${isReplan()
-      ? "Clear any dinner you want to change and Claude picks something new, or type your own. Dinners you leave alone stay as they are."
+      ? "Clear any dinner you want to change and Claude picks something new, or type your own. Dinners you leave alone stay as they are, and anything they need that's gone from your Pack goes back on the shopping list."
       : "Choose any dinners you already want, mark busy nights and nights off, and Claude fills in the rest."}</p>
     <div class="council-days">${c.days.map((d, i) => {
       const date = dateFor(i);
@@ -1282,6 +1282,8 @@ function renderReview() {
           <div class="q-body"><p class="q-title">${esc(done.name)}</p><div class="q-meta">${questChips(done)}</div></div></article>`;
       }
       const needs = q?.ingredients ? q.ingredients.map((g) => g.name) : (q?.buy || []);
+      const kept = !d.out && !d.leftovers && keptQuest(d);
+      const gone = kept ? missingFor(kept) : [];
       return `<article class="quest ${d.out ? "out" : ""}">
         <div class="day"><span>${weekday(date)}</span><b>${date.getDate()}</b></div>
         <div class="q-body">
@@ -1289,6 +1291,7 @@ function renderReview() {
           <p class="q-title">${esc(q?.name || "Cook's Choice")}</p>
           <div class="q-meta"><span class="chip ${(q?.diff || "Easy").toLowerCase()}">${q?.diff || "Easy"}</span><span class="chip">${q?.mins || 40} min</span>${q?.newRecipe ? `<span class="chip new">New recipe</span>` : ""}${keptQuest(d) ? `<span class="chip status">Unchanged</span>` : d.request ? `<span class="chip status">Your pick</span>` : ""}</div>
           <p class="q-approve">${needs.length ? `Needs: ${esc(needs.join(", "))}` : "Nothing to buy for this one yet."}</p>
+          ${gone.length ? `<p class="q-approve">No longer in your Pack: <b>${esc(gone.join(", "))}</b>. Going back on the shopping list.</p>` : ""}
           <div class="row">
             ${hasKey() ? `<button class="btn" data-rv-reroll="${i}">Something else</button>` : ""}
             <button class="btn" data-rv-edit="${i}">Choose my own</button>
@@ -1393,15 +1396,40 @@ function dropSuppliesFor(names) {
   });
 }
 
+// What a planned dinner counts on that has since gone from the Pack: something it was going to use
+// from the Pack, or shopping that was bought and then used up on something else.
+function missingFor(q) {
+  const inPack = (name) => !!name && S.pack.some((p) => !p.leftover && sameItem(p.name, name));
+  return [...new Set([...(q.uses || []), ...(q.buy || [])])].filter((name) => {
+    if (inPack(name)) return false;
+    const s = supplyNamed(name);
+    if (!s) return true;
+    return s.got && !inPack(s.name) && !inPack(s.packName);
+  });
+}
+const supplyNamed = (name) => S.supplies.find((x) => norm(x.name) === norm(name)) || S.supplies.find((x) => sameItem(x.name, name));
+
+// Puts a kept dinner's missing ingredients back on the shopping list.
+function restock(q) {
+  const missing = missingFor(q);
+  for (const name of missing) {
+    const s = supplyNamed(name);
+    if (s) { s.got = false; s.inCart = false; delete s.packName; if (!s.for.includes(q.name)) s.for.push(q.name); }
+    else S.supplies.push({ id: uid(), name, aisle: "Larder", cost: 0, for: [q.name], got: false });
+  }
+  return missing.length;
+}
+
 async function finishReplan(c) {
   const from = c.replanFrom;
   const replaced = [];
   const fresh = [];
+  const keptQuests = [];
   S.quests = c.days.map((d, i) => {
     const old = S.quests[i];
     if (i < from || d.locked) return old;
     const kept = keptQuest(d);
-    if (kept) return kept;
+    if (kept) { keptQuests.push(kept); return kept; }
     if (old.status === "planned" && !old.kind) replaced.push(old.name);
     if (d.out) return nightOff();
     if (d.leftovers) return leftoversNight();
@@ -1410,10 +1438,13 @@ async function finishReplan(c) {
   });
   dropSuppliesFor(replaced);
   mergeSupplies(suppliesFrom(fresh));
+  // Dinners left alone still get checked against the Pack as it is now.
+  const restocked = keptQuests.reduce((n, q) => n + restock(q), 0);
+  if (restocked) S.suppliesBonus = S.suppliesBonus && S.supplies.every((x) => x.got || x.inCart);
   S.planning = false;
   S.council = null;
   S.bark = pickBark();
-  logLine("Re-planned the rest of the week.");
+  logLine(`Re-planned the rest of the week.${restocked ? ` ${restocked} used-up ${restocked === 1 ? "ingredient" : "ingredients"} went back on the shopping list.` : ""}`);
   save();
   await loading({ title: `Act ${S.act}`, sub: "Back to camp with a new plan…", min: 1000 });
   tab = "quests";
@@ -2083,7 +2114,7 @@ function collectLoot(items, store) {
     spent += price;
     addToPack({ name: it.name, qty, aisle: it.aisle, price, spoil: it.spoil_days > 0 ? it.spoil_days : null });
     const s = supplyFor(it);
-    if (s && !s.got) { s.got = true; ticked += 1; }
+    if (s && !s.got) { s.got = true; s.packName = it.name; ticked += 1; }
   }
   S.spent += spent;
   addLedger({ source: "receipt", store: store || "Receipt", total: spent, items: items.map((it) => ({ name: it.name, price: Number(it.price) || 0, aisle: it.aisle })) });
